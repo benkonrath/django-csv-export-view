@@ -37,7 +37,7 @@ if sys.argv[-1] == "publish":
 setup(
     name="django-csv-export-view",
     version=get_version(),
-    license="BSD",
+    license="BSD-3-Clause",
     description="Django class-based view for CSV exports",
     long_description=get_long_description(),
     long_description_content_type="text/markdown",
@@ -58,7 +58,6 @@ setup(
         "Environment :: Web Environment",
         "Framework :: Django",
         "Intended Audience :: Developers",
-        "License :: OSI Approved :: BSD License",
         "Operating System :: OS Independent",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3.7",
