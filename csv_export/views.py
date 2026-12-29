@@ -1,8 +1,10 @@
 import csv
 import types
 
+import django
 from django.core.exceptions import FieldDoesNotExist, ImproperlyConfigured
-from django.http.response import HttpResponse
+from django.db.models import QuerySet
+from django.http.response import HttpResponse, StreamingHttpResponse
 from django.utils.encoding import force_str
 from django.views.generic.base import View
 from django.views.generic.list import MultipleObjectMixin
@@ -19,6 +21,13 @@ def _get_method_type():
 _method_type = _get_method_type()
 
 
+class _Echo:
+    """Let csv.writer return each row as a string."""
+
+    def write(self, value):
+        return value
+
+
 class CSVExportView(MultipleObjectMixin, View):
     fields = None
     exclude = None
@@ -26,6 +35,7 @@ class CSVExportView(MultipleObjectMixin, View):
     verbose_names = True
     specify_separator = True  # Useful for Excel.
     filename = None
+    streaming = False
 
     # Override some View defaults that are not supported by CSVExportView.
     paginate_by = None
@@ -155,27 +165,36 @@ class CSVExportView(MultipleObjectMixin, View):
             "quoting": csv.QUOTE_ALL,
         }
 
+    def _csv_rows(self, queryset, field_names):
+        writer = csv.writer(_Echo(), **self.get_csv_writer_fmtparams())
+
+        if self.specify_separator:
+            yield "sep={}{}".format(writer.dialect.delimiter, writer.dialect.lineterminator)
+
+        if self.header:
+            yield writer.writerow([self.get_header_name(queryset.model, field_name) for field_name in field_names])
+
+        # Before Django 4.1, iterator() ignores prefetch_related().
+        if self.streaming and django.VERSION >= (4, 1) and isinstance(queryset, QuerySet):
+            queryset = queryset.iterator(chunk_size=500)
+
+        for obj in queryset:
+            yield writer.writerow([self.get_field_value(obj, field) for field in field_names])
+
     def get(self, request, *args, **kwargs):
         queryset = self.get_queryset()
-
         field_names = self.get_fields(queryset)
-
-        response = HttpResponse(content_type="text/csv")
-
         filename = self.get_filename(queryset)
         if not filename.endswith(".csv"):
             filename += ".csv"
+
+        rows = self._csv_rows(queryset, field_names)
+        if self.streaming:
+            response = StreamingHttpResponse(rows, content_type="text/csv")
+        else:
+            response = HttpResponse(content_type="text/csv")
+            for row in rows:
+                response.write(row)
+
         response["Content-Disposition"] = 'attachment; filename="{}"'.format(filename)
-
-        writer = csv.writer(response, **self.get_csv_writer_fmtparams())
-
-        if self.specify_separator:
-            response.write("sep={}{}".format(writer.dialect.delimiter, writer.dialect.lineterminator))
-
-        if self.header:
-            writer.writerow([self.get_header_name(queryset.model, field_name) for field_name in list(field_names)])
-
-        for obj in queryset:
-            writer.writerow([self.get_field_value(obj, field) for field in field_names])
-
         return response

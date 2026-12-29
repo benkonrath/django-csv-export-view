@@ -149,6 +149,15 @@ Excel friendly CSV.
 Whether to use capitalized verbose column names in the header of the CSV file. If `False`, field names are used
 instead.
 
+`streaming` - *boolean* - Default: `False`<br>
+Set `streaming = True` on the view to return a [StreamingHttpResponse](https://docs.djangoproject.com/en/stable/ref/request-response/#streaminghttpresponse-objects)
+that yields one CSV row at a time. On Django 4.1 and later, querysets are read in batches of 500.
+On older versions, Django caches the queryset to preserve `prefetch_related()` results.
+
+Use this option with WSGI. Under ASGI, Django may buffer the entire synchronous iterator.
+Row generation runs after the view returns, outside any per-request transaction. Errors during
+generation can leave a partial download.
+
 ## CSV Writer Options
 
 Example:

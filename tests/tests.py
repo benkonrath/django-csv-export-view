@@ -6,7 +6,7 @@ except ImportError:
     from backports.zoneinfo import ZoneInfo
 
 from django.core.exceptions import ImproperlyConfigured
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from parameterized import parameterized
 
@@ -14,9 +14,51 @@ from csv_export.views import CSVExportView
 
 from .admin import CarAdmin
 from .models import Car, FieldTest, Manufacturer, Organization, Pizza, Place, Restaurant, Topping
+from .views import OverrideGetCSVWriterFmtParamsView
 
 
 class CSVExportTests(TestCase):
+    def test_streaming_csv(self):
+        Car.objects.create(name='A|"B"\nC', manufacturer=Manufacturer.objects.create(name="Citroën"))
+        request = RequestFactory().get("/")
+        view = OverrideGetCSVWriterFmtParamsView
+        buffered = view.as_view(filename="cars")(request)
+        self.assertFalse(buffered.streaming)
+
+        with self.assertNumQueries(0):
+            response = view.as_view(streaming=True, filename="cars")(request)
+            self.assertTrue(response.streaming)
+            self.assertEqual(response["Content-Type"], buffered["Content-Type"])
+            self.assertEqual(response["Content-Disposition"], buffered["Content-Disposition"])
+            rows = iter(response.streaming_content)
+            separator = next(rows)
+            header = next(rows)
+            self.assertEqual(separator, b"sep=|\r\n")
+            self.assertEqual(header, b'"Name"|"Manufacturer"\r\n')
+
+        self.assertEqual(separator + header + b"".join(rows), buffered.content)
+
+    def test_streaming_prefetched_rows_without_header(self):
+        topping = Topping.objects.create(name="Tomato", code="T")
+        for name in ("Margherita", "Napoli"):
+            Pizza.objects.create(name=name).toppings.add(topping)
+
+        view = CSVExportView.as_view(
+            queryset=Pizza.objects.order_by("name").prefetch_related("toppings"),
+            fields=("name", "toppings__code"),
+            streaming=True,
+            header=False,
+            specify_separator=False,
+        )
+        response = view(RequestFactory().get("/"))
+        with self.assertNumQueries(2):
+            self.assertEqual(list(response.streaming_content), [b'"Margherita","T"\r\n', b'"Napoli","T"\r\n'])
+
+    def test_streaming_empty_queryset(self):
+        view = CSVExportView.as_view(model=Pizza, fields=("name",), streaming=True)
+        response = view(RequestFactory().get("/"))
+        self.assertEqual(list(response.streaming_content), [b"sep=,\r\n", b'"Name"\r\n'])
+
     def test_unicode_field_value(self):
         pizza = Pizza.objects.create(name="Honoré")
         view = CSVExportView(fields="__all__")

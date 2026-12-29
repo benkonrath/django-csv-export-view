@@ -5,6 +5,9 @@ The format of this changelog is based on [Keep a Changelog](http://keepachangelo
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Set `streaming = True` on a CSV export view to stream large downloads row by row.
+
 ### Fixed
 - Related fields of null foreign keys accessed with the `__` notation are set to `-` instead of a 500 error.
   - Note: The original value of `None` for null foreign keys is retained to keep backwards compatibility.
