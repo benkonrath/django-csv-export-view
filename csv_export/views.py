@@ -95,12 +95,12 @@ class CSVExportView(MultipleObjectMixin, View):
 
     def get_field_value(self, obj, field_name):
         """Override if a custom value or behaviour is required for specific fields."""
+        if obj is None:
+            return "-"
+
         if "__" not in field_name:
             if hasattr(obj, "all") and hasattr(obj, "iterator"):
                 return ",".join([getattr(ro, field_name) for ro in obj.all()])
-
-            if not obj:
-                return "-"
 
             try:
                 field = obj._meta.get_field(field_name)
