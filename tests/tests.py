@@ -13,7 +13,7 @@ from parameterized import parameterized
 from csv_export.views import CSVExportView
 
 from .admin import CarAdmin
-from .models import Car, FieldTest, Manufacturer, Organization, Pizza, Place, Restaurant, Topping
+from .models import Car, FieldTest, Manufacturer, Organization, Pizza, Place, Restaurant, Topping, User
 
 
 class CSVExportTests(TestCase):
@@ -224,3 +224,20 @@ class CSVExportTests(TestCase):
 
         self.assertEqual(response.content.decode().strip(), '"Name","Email"\r\n"Big Corp","-"')
         self.assertEqual(response["Content-Disposition"], 'attachment; filename="organizations.csv"')
+
+    def test_null_foreign_key_before_another_relation(self):
+        owner = User.objects.create(name="Alex", email="alex@example.com")
+        parent = Organization.objects.create(name="Parent", owner=owner)
+        Organization.objects.create(name="Child", parent=parent)
+        view = CSVExportView(
+            queryset=Organization.objects.order_by("pk").select_related("parent__owner"),
+            fields=("parent__owner__email", "name"),
+            specify_separator=False,
+        )
+
+        response = view.get(None)
+
+        self.assertEqual(
+            response.content.decode().strip(),
+            '"Email","Name"\r\n"-","Parent"\r\n"alex@example.com","Child"',
+        )
